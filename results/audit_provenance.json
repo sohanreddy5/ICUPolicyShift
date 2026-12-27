@@ -1,0 +1,37 @@
+{
+  "completed_at": "2026-12-25 13:04:42",
+  "platform": "macOS-27.3.1-arm64-arm-64bit",
+  "processor": "arm",
+  "python": "3.12.10",
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "epochs": 18,
+  "cohort_sha256": {
+    "challenge2012_mortality.npz": "656396a3a83c2b68e86d2026828133f92bdaddf674fc9fefc38560554bb55606",
+    "challenge2019_sepsis.npz": "f0c0998d3eba571bb28c68433c258d33f105eca7a141742a94163ad5eb05b398",
+    "eicu_demo_mortality.npz": "c69d5075e0400b081025f3139a9e52dc8b3164af00cfc97a7bcf37fd8751d012"
+  },
+  "cohort_sizes": {
+    "challenge2012_mortality.npz": 12000,
+    "challenge2019_sepsis.npz": 30380,
+    "eicu_demo_mortality.npz": 2286
+  },
+  "raw_licenses": {
+    "challenge2012": "ODC-By 1.0 (PhysioNet Open Access)",
+    "challenge2019": "CC BY 4.0 (PhysioNet Open Access / AWS S3)",
+    "eicu_crd_demo_v2_0_1": "ODbL 1.0 (PhysioNet Open Access, 6/6 SHA256 verified)",
+    "mimic_iv_demo_v2_2": "ODbL 1.0 (PhysioNet Open Access, 7/7 SHA256 verified, schema check)"
+  },
+  "experiments_completed": [
+    "E0",
+    "E1",
+    "E2",
+    "E3",
+    "E4",
+    "E5"
+  ],
+  "zero_mock_data": true
+}

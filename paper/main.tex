@@ -1,0 +1,215 @@
+\documentclass[pmlr,twocolumn,10pt]{jmlr}
+
+\usepackage{booktabs}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\graphicspath{{figures/}}
+
+\input{macros_results.tex}
+
+% Venue fields intentionally removed; fill in upon submission/acceptance.
+\jmlrvolume{}
+\jmlryear{}
+\jmlrsubmitted{}
+\jmlrpublished{}
+\jmlrworkshop{}
+
+\title[When Hospitals Measure Differently]{When Hospitals Measure Differently: An Intervention-Based Benchmark of Observation-Policy Shift in ICU Prediction Models}
+
+% NOTE: Re-replace with Anonymous Authors before double-blind submission.
+\author{\Name{Sohan Reddy Mandala} \Email{msohanreddy@gmail.com}\\
+\addr Independent Researcher, Hyderabad, Telangana, India\\
+\addr Phone: +91 9392926026; ORCID: \url{https://orcid.org/0009-0009-6296-7536}}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Intensive care unit (ICU) prediction models often exploit \emph{when} clinicians measure, not solely \emph{what} they measure. When deployed across health systems with differing staffing levels, laboratory ordering habits, panel availability, or turnaround times, models face \emph{observation-policy shift}. We present \textsc{ICUPolicyShift}, a fully open-access, intervention-based benchmark comprising \ipsTotalStays\ real, de-identified adult ICU stays across three public PhysioNet cohorts spanning two clinical tasks and \ipsEicuHosp\ US hospitals plus two distinct hospital systems: PhysioNet/CinC Challenge 2012 (in-hospital mortality, $n=\ipsCTwelveN$, four ICU types), PhysioNet/CinC Challenge 2019 (leak-free early Sepsis-3 onset, $n=\ipsCNineteenN$, BIDMC vs.\ Emory), and eICU-CRD Demo v2.0.1 (mortality, $n=\ipsEicuN$, \ipsEicuHosp\ hospitals), supplemented by a MIMIC-IV Demo v2.2 schema-compatibility check. Across six standardized architectures (XGBoost, GRU, LSTM, GRU-D, Continuous-Time Transformer, and a leak-fixed DeepJoint network), nine parameterized intervention axes, empirical marginal policy-matching, four training mitigations, and nested R1/R2/R3 ablations, we uncover four actionable findings. First, laboratory thinning drives degradation far more than vital thinning (mean $\Delta\text{AUROC}=\ipsMeanLabThinDrop$ vs.\ $\ipsMeanVitalThinDrop$ at $4\times$), and composite rural-archetype shifts induce severe rank inversions (Kendall's $\tau=\ipsArchKendall$; $\tau=\ipsMinKendall$ under severity coupling) and silent calibration collapse (GRU-D slope $\ipsGrudSlopeBase\to\ipsGrudSlopeSev$, CITL $\ipsGrudCitlBase\to\ipsGrudCitlSev$; LSTM Net Benefit at $p_t=0.20$ falling from \ipsLstmNbBase\ to \ipsLstmNbSev). Second, marginal policy-matching explains a large share of real cross-system drops (\ipsXgbABPmPct\%--\ipsGrudABPmPct\% for XGBoost/GRU-D on BIDMC$\to$Emory; \ipsLstmBAPmPct\%--\ipsGruBAPmPct\% for LSTM/GRU on Emory$\to$BIDMC) and correlates with real transfer loss across \ipsValN\ paired transfers (Spearman $\rho=\ipsValRho$, 95\% CI [\ipsValLo, \ipsValHi], $p=\ipsValP$), while within-cohort model fragility on BIDMC$\leftrightarrow$Emory is predicted sharply by multi-axis composite archetypes ($\rho=\ipsValC19ArchRho$, $p=\ipsValC19ArchP$) rather than rate-matching alone ($\rho=\ipsValCNineteenRho$). Third, random mask augmentation (RMA) slashes synthetic rural-archetype drops by \ipsDjointRmaDropPct\%--\ipsTransRmaDropPct\% across neural architectures, yet does not transfer automatically to structural cross-EHR swaps. Fourth, explicit inter-observation time-gap ($\Delta t$) features behave as a source-policy overfitting trap across XGBoost, GRU, and CT-Transformer, harming real external Emory AUROC by up to $0.032$.
+\end{abstract}
+
+\begin{keywords}
+clinical presence shift, observation-policy shift, ICU prediction, calibration, decision curve analysis, robustness benchmark
+\end{keywords}
+
+\section{Introduction}
+\label{sec:intro}
+
+Predictive models built on electronic health records (EHRs) routinely achieve high internal discrimination (AUROC $>0.85$) yet lose substantial performance when transferred across hospitals~\citep{goldstein2017ehr,vandewater2023yaib}. Beyond patient case-mix shifts, a central culprit is \emph{informative presence}~\citep{agniel2018informative}---clinicians order tests and record measurements more intensely when they suspect deterioration. Models trained under a single institution's charting cadence silently encode those operational habits as prognostic shortcuts. When moved to a hospital with different nurse-to-patient ratios, laboratory budgets, diagnostic panels, or turnaround delays, the model encounters \emph{observation-policy shift} (also termed \emph{clinical presence shift}~\citep{jeanselme2025clinical}).
+
+Prior work has characterized missingness mechanisms~\citep{che2018grud}, imputed missing trajectories~\citep{cao2018brits,du2023saits}, standardized static cross-database preprocessing~\citep{vandewater2023yaib}, explored domain-incremental adaptation~\citep{king2026continual}, proposed joint survival-presence architectures~\citep{jeanselme2025clinical}, or decomposed observational feature layers across restricted views~\citep{pike2026trajectories}. However, critical gaps remain for reproducible clinical safety auditing: (i) evaluating pure observation-policy perturbations across \emph{multiple orthogonal axes} (frequency, diurnal staffing, panel elimination, causal reporting delay, and acuity coupling) without confounding case-mix shift; (ii) testing \emph{simulation validity} honestly both across regimes and \emph{within} cohorts against real multi-hospital transfers to avoid Simpson's-paradox overclaiming; (iii) auditing calibration and clinical net benefit beyond discrimination~\citep{vancalster2019calibration,vickers2006dca}; and (iv) providing a zero-credentialing, open-access benchmark executable by any reviewer without waiting weeks for restricted data-use approvals.
+
+We build \textsc{ICUPolicyShift}, addressing all four gaps on \ipsTotalStays\ real, de-identified ICU stays under permissive open-access PhysioNet licenses:
+\begin{enumerate}
+  \item \textbf{Multi-axis, vectorized intervention engine:} Nine parameterized shift axes across three severities plus \emph{empirical marginal policy-matching}, operating directly on aligned 3D tensors and recomputing exact inter-observation gaps ($\Delta t$) without label leakage.
+  \item \textbf{Honest, multi-cohort simulation validity:} Across two distinct US hospital systems (BIDMC $\leftrightarrow$ Emory, CinC 2019, $n=\ipsCNineteenN$), four ICU types (CinC 2012, $n=\ipsCTwelveN$), and \ipsEicuHosp\ real US hospitals (eICU-CRD Demo v2.0.1, $n=\ipsEicuN$), we disentangle pooled cross-regime correlation from within-cohort model-ranking fidelity.
+  \item \textbf{Clinical safety auditing:} We pair AUROC/AUPRC with equal-width and adaptive Expected Calibration Error (ECE), logistic calibration slope and calibration-in-the-large (CITL), Decision Curve Analysis (DCA), and selective-prediction risk-coverage (AURC).
+  \item \textbf{Mitigation and representation laws:} Head-to-head comparison of Standard training, Random Mask Augmentation (RMA), Observation-Channel Dropout (ObsDrop), and Gradient-Reversal Policy-Invariant training (GRL)~\citep{ganin2015dann}, alongside nested R1/R2/R3 ablations revealing a replicated $\Delta t$ overfitting trap across tabular, recurrent, and attention families.
+\end{enumerate}
+
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{Informative missingness and imputation.}
+\citet{agniel2018informative} demonstrated that EHR lab timestamps often predict mortality more strongly than lab values themselves. GRU-D~\citep{che2018grud} popularized learnable input and hidden-state decay driven by observation masks and inter-observation intervals ($\Delta t$). Imputation frameworks such as BRITS~\citep{cao2018brits} and SAITS~\citep{du2023saits} focus on reconstructing masked values, whereas we evaluate downstream clinical risk utility under \emph{shifted} observation policies without changing true physiology.
+
+\paragraph{Clinical presence shift and ICU transportability.}
+\citet{vandewater2023yaib} harmonized MIMIC, eICU, HiRID, and AmsterdamUMCdb for static cross-center benchmarking, while \citet{king2026continual} studied domain-incremental continual adaptation across hospitals. Most closely related are \citet{jeanselme2025clinical}, who formalized \emph{clinical presence shift} via a joint neural architecture for survival outcomes, and \citet{pike2026trajectories}, who introduced the R1 (latest value) / R2 (trajectory) / R3 (observation pattern) taxonomy and restriction analyses across three critical-care databases (two Beth Israel cohorts and the multi-center eICU archive). We explicitly adopt the R1/R2/R3 terminology and complement both studies by adding (a) a nine-axis parameterized stress-test suite including causal reporting delays, diurnal thinning, and severity-coupling inversion, (b) calibration and DCA net-benefit collapse analysis, (c) bidirectional real hospital-system testing on early Sepsis-3 alongside mortality, and (d) four head-to-head mitigation strategies.
+
+\section{Problem Formulation and Benchmark Design}
+\label{sec:methods}
+
+\subsection{Representation and Intervention Operator}
+Each ICU stay $i \in \{1,\dots,N\}$ of valid length $L_i \le T$ over $D$ physiological variables is represented by raw observed values $X_i \in \mathbb{R}^{T \times D}$, a binary observation mask $M_i \in \{0,1\}^{T \times D}$, static covariates $S_i \in \mathbb{R}^{P}$, and a binary clinical outcome $y_i \in \{0,1\}$. Inter-observation gaps $\Delta_i \in \mathbb{R}_{\ge 0}^{T \times D}$ are computed deterministically from $M_i$ on the hourly grid: $\Delta_{i,0,d}=0$, and for $t \ge 1$, $\Delta_{i,t,d}=1$ if $M_{i,t-1,d}=1$ else $\Delta_{i,t-1,d}+1$ (zeroed for padding $t \ge L_i$). Training-fold standardization fits per-variable observed mean and standard deviation strictly on training entries with $M_{i,t,d}=1$, preventing validation or target-hospital leakage.
+
+An \emph{observation-policy intervention} $\mathcal{T}_\theta$ maps $(X, M, L) \mapsto (X', M', \Delta')$ while leaving outcomes $y$ and static covariates $S$ invariant, guaranteeing that every observed drop in performance stems purely from measurement policy rather than biological case-mix change. We evaluate nine axes at three severities (mild, moderate, severe) plus empirical policy-matching:
+\begin{itemize}
+  \item \textbf{Frequency thinning:} \texttt{thin\_vitals} and \texttt{thin\_labs} drop measurements independently with probability $1 - 1/k$ for $k \in \{1.5, 2.5, 4.0\}$ (preserving each variable's first observed baseline point if present); \texttt{uniform\_thinning} thins all channels by $\{20\%, 45\%, 70\%\}$.
+  \item \textbf{Diurnal staffing:} \texttt{temporal\_thinning} drops $\{30\%, 60\%, 85\%\}$ of measurements during off-peak hours (00:00--06:00, shifted by admission hour where available).
+  \item \textbf{Diagnostic availability:} \texttt{remove\_panel} eliminates coagulation (mild), adds blood gas (moderate), and adds liver panels (severe).
+  \item \textbf{Causal reporting delay:} \texttt{delay\_labs} shifts lab channels forward by $\{2, 4, 8\}$ hours, truncating results pushed past $L_i$.
+  \item \textbf{Acuity coupling and inversion:} Using a label-free physiologic abnormality score $a_i \in [0,1]$ from abnormal vital/lab excursions, \texttt{severity\_coupling} thins labs with probability $(1-a_i)\alpha$ while \texttt{inverse\_severity} flips it to $a_i\alpha$ ($\alpha \in \{0.3, 0.6, 0.9\}$).
+  \item \textbf{Composite hospital archetypes:} \texttt{hospital\_archetype} models community step-down (mild: $1.5\times$ lab thin, $+2$h delay), regional low-staffing (moderate: $2.0\times$ vitals, $2.5\times$ labs, drop coagulation, $+4$h delay), and resource-constrained rural ICUs (severe: $3.0\times$ vitals, $4.0\times$ labs, drop coagulation and blood gas, $+6$h delay).
+  \item \textbf{Empirical policy-matching:} Given source and target empirical per-variable hourly observation rates $r^{\mathrm{src}}_d, r^{\mathrm{tgt}}_d$, we retain each source observation independently with probability $\min(1, r^{\mathrm{tgt}}_d / r^{\mathrm{src}}_d)$. Channels sparser in the source than target are left untouched rather than fabricated.
+\end{itemize}
+
+\subsection{Open-Access Real ICU Cohorts}
+To ensure 100\% reviewer reproducibility without credentialing delays, all primary experiments run on three permissive PhysioNet cohorts (Table/Appendix~\ref{app:provenance}):
+\begin{enumerate}
+  \item \textbf{PhysioNet/CinC Challenge 2012 (ODC-By 1.0)}~\citep{silva2012physionet}: All $n=\ipsCTwelveN$ adult ICU stays (Sets A/B/C; $T=48$h, $35$ variables: 11 vitals, 24 labs/scores), real in-hospital mortality (\ipsCTwelveMort\%), partitioned across four clinical unit types: CCU ($n=1{,}769$), CSRU ($n=2{,}530$), MICU ($n=4{,}293$), and SICU ($n=3{,}408$).
+  \item \textbf{PhysioNet/CinC Challenge 2019 (CC BY 4.0)}~\citep{reyna2020sepsis}: All $40{,}336$ public ICU files streamed directly from PhysioNet AWS S3 (\texttt{err=0}). To prevent both post-onset leakage and length-shortcut leakage, we construct a strictly fixed-horizon ($T=24$h) early Sepsis-3 cohort ($n=\ipsCNineteenN$, $34$ variables: 8 vitals, 26 labs): sepsis-positive stays use the 24h ending immediately prior to the first hour where \texttt{SepsisLabel=1} (already 6h prior to clinical Sepsis-3 onset; 1{,}369 onset $<24$h excluded), while negative stays use a deterministic CRC32-selected 24h window ending in $[24, \min(\text{LOS}, 72)]$ (8{,}587 stays $<24$h excluded). Hospital System A (BIDMC) yields $n=\ipsCNineteenAN$ (\ipsCNineteenPrevA\% sepsis) and Hospital System B (Emory) yields $n=\ipsCNineteenBN$ (\ipsCNineteenPrevB\% sepsis).
+  \item \textbf{eICU-CRD Demo v2.0.1 (ODbL 1.0)}~\citep{pollard2018eicu}: SHA-256 verified ($6/6$ core tables); $n=\ipsEicuN$ adult stays ($\ge 6$h, valid discharge status; $1{,}748$ unique patients, \ipsEicuMort\% mortality; $T=48$h, $34$ variables) spanning \ipsEicuHosp\ US centers. All source splits use patient-disjoint \texttt{StratifiedGroupKFold} on \texttt{uniquepid}.
+  \item \textbf{MIMIC-IV Demo v2.2 (ODbL 1.0)}~\citep{johnson2023mimiciv}: SHA-256 verified ($7/7$ tables; $100$ patients, $140$ ICU stays, $668{,}862$ chartevents) strictly as a schema-compatibility check for scaling to credentialed full MIMIC-IV.
+\end{enumerate}
+
+\subsection{Models, Mitigations, and Statistical Protocol}
+We benchmark six architectures under a unified interface: \textbf{XGBoost}~\citep{chen2016xgboost} (histogram GBDT on vectorized R1 latest, R2 mean/std/min/max/slope, and R3 count/fraction/mean-$\Delta t$/final-$\Delta t$ summaries), \textbf{GRU}~\citep{cho2014gru}, \textbf{LSTM}~\citep{hochreiter1997lstm}, \textbf{GRU-D}~\citep{che2018grud} (diagonal trainable input decay and hidden decay, with $x_{\mathrm{last}}$ initialized to the training-fold mean), \textbf{CT-Transformer}~\citep{vaswani2017attention} (continuous-time sinusoidal positional encoding using exact elapsed hours $0,\dots,T-1$), and \textbf{DeepJoint} (a GRU jointly predicting outcomes and \emph{strictly future} time-until-next-observation $t' > t$ via vectorized reverse scan, eliminating current-mask leakage). Details of the bug fixes relative to common reference templates appear in Appendix~\ref{app:fixes}.
+
+Neural baselines train with AdamW, cosine LR decay, unweighted BCE loss (to preserve native probability calibration), and early stopping on validation AUROC across seeds $\{42, 43, 44\}$ (up to 18 epochs; 2 seeds for E2 CinC 2019, E4, and E5 due to compute balance). We evaluate four mitigation strategies: \emph{Standard}, \emph{RMA} (per-sample random observation dropout $p\sim\mathcal{U}(0,0.6)$ with live $\Delta t$ recomputation during training; $2\times$ augmented table for XGBoost), \emph{ObsDrop} (randomly zeroing $M$ and $\Delta$ channels with $p=0.45$ during neural training; stripping R3 features for XGBoost), and \emph{GRL}~\citep{ganin2015dann} (gradient-reversal adversary predicting stay-level observation density, $\lambda=0.3$, neural only).
+
+We report AUROC, AUPRC, Brier score, equal-width and adaptive 15-bin ECE~\citep{naeini2015ece,vancalster2019calibration}, logistic recalibration slope and CITL, Decision Curve Net Benefit~\citep{vickers2006dca} across $p_t \in [0.05, 0.50]$, and selective-prediction AURC. Hypothesis tests use exact paired DeLong tests~\citep{delong1988roc} with Holm-Bonferroni correction~\citep{holm1979simple}, patient/stay bootstrap CIs (500 replicates), Kendall's $\tau_b$ for ranking stability, and Spearman $\rho$ with Fisher-$z$ 95\% CIs.
+
+\section{Results}
+\label{sec:results}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{fig1_policy_profiles.pdf}
+  \caption{\textbf{Empirical observation-policy heterogeneity across real ICUs (E0; original analysis of public PhysioNet data).} (a) Top 10 variable-level hourly observation-rate gaps between Hospital System A (BIDMC) and Hospital System B (Emory) in CinC 2019 (CC BY 4.0~\citep{reyna2020sepsis}, $n=\ipsCNineteenN$). (b) Vital-sign versus laboratory hourly observation density across CinC 2012 ICU types (ODC-By 1.0~\citep{silva2012physionet}) and multi-hospital demo sites with $n \ge 20$ (\ipsEicuHospGeTwenty\ of \ipsEicuHosp\ total hospitals; ODbL 1.0~\citep{pollard2018eicu}), including one extreme hospital (\texttt{H123}) transmitting $0.0\%$ periodic/aperiodic vitals and $0.7\%$ labs.}
+  \label{fig:e0_profiles}
+\end{figure*}
+
+\subsection{E0: Real Hospitals Measure Dramatically Differently}
+Figure~\ref{fig:e0_profiles} quantifies real operational disparities before any synthetic perturbation is applied. In CinC 2019, BIDMC and Emory differ by a mean of \ipsABMeanDiff\ percentage points (pp) across all 34 variables, with stark protocol swaps: DBP is charted at $52.3\%$ (BIDMC) vs.\ $88.1\%$ (Emory; $35.8$ pp gap), Glucose at $11.7\%$ vs.\ $22.2\%$, FiO$_2$ at $12.9\%$ vs.\ $1.7\%$ ($7.6\times$), pH at $10.4\%$ vs.\ $1.7\%$, BaseExcess at $9.2\%$ vs.\ $0.2\%$ ($46\times$), HCO$_3$ at $7.3\%$ vs.\ $0.2\%$, Chloride at $7.6\%$ vs.\ $0.5\%$, and EtCO$_2$ at $0.0\%$ vs.\ $6.6\%$. In CinC 2012, surgical/cardiac-surgery units (CSRU: $10.3\%$ labs, SICU: $10.4\%$ labs) sample labs $\sim 28$--$30\%$ more densely than CCU ($8.0\%$) and MICU ($8.4\%$). Across all cohorts, clinicians monitor sicker patients more intensely: Spearman correlation between our label-free physiologic abnormality score and hourly observation rate reaches $\rho=\ipsAcuityRhoTwelve$ (CinC 2012), $0.40$ (eICU Demo), and $\rho=\ipsAcuityRhoNineteen$ (CinC 2019).
+
+\subsection{E1: Dose-Response Fragility and Leaderboard Rank Inversion}
+Table~\ref{tab:e1_main} and Figure~\ref{fig:e1_heatmap} summarize controlled shifts across $n=\ipsCTwelveN$ CinC 2012 stays (2{,}400 held-out test stays, 3 seeds). Every architecture degrades significantly under the severe rural archetype (exact paired DeLong vs.\ baseline, Holm-adjusted $p \le 2.9\times 10^{-8}$ for all six models; LSTM $p < 10^{-15}$). Three patterns stand out:
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{fig2_e1_heatmap.pdf}
+  \caption{\textbf{Controlled dose-response degradation on PhysioNet/CinC 2012 (E1).} (a) Mean AUROC drop (baseline minus shifted, 3 seeds) across all six architectures and nine severe interventions. (b) Composite hospital archetype dose-response trajectory from baseline to severe rural resource constraints, highlighting rank crossovers among neural architectures.}
+  \label{fig:e1_heatmap}
+\end{figure*}
+
+\input{paper_tables.tex}
+
+\begin{enumerate}
+  \item \textbf{Laboratory thinning dominates vital thinning.} Across all six models, $4\times$ laboratory thinning causes a mean AUROC drop of \ipsMeanLabThinDrop\ ($\text{LSTM}: +0.072$), over $5.6\times$ larger than $4\times$ vital-sign thinning (\ipsMeanVitalThinDrop; XGBoost loses just $+0.001$). Redundant hourly vitals survive aggressive thinning, whereas sparse labs carry coupled physiologic and suspicion signals. Causal $+8$h lab delay (\ipsMeanDelayDrop) and eliminating three lab panels (\ipsMeanPanelDrop) yield moderate additive damage that compounds sharply inside the rural archetype (\ipsMeanArchDrop\ mean drop).
+  \item \textbf{Decay and future-obs regularization buffer AUROC relative to vanilla RNNs.} Contrary to the intuition that explicit decay makes GRU-D most fragile in AUROC, GRU-D ($\ipsGrudBase \to \Delta\ipsGrudArchDrop$) and DeepJoint ($\ipsDjointBase \to \Delta\ipsDjointArchDrop$) outperform vanilla GRU ($\ipsGruBase \to \Delta\ipsGruArchDrop$) and LSTM ($\ipsLstmBase \to \Delta\ipsLstmArchDrop$) under severe rural shift. XGBoost leads both baseline discrimination (\ipsXgbBase) and shift robustness ($\Delta\ipsXgbArchDrop$).
+  \item \textbf{Severe leaderboard rank inversions.} In-distribution AUROC poorly predicts shifted-hospital rankings: Kendall's $\tau_b$ falls to $\ipsArchKendall$ ($p=0.719$) under the severe rural archetype, $0.33$ under $4\times$ lab thinning, and $\ipsMinKendall$ ($p=1.000$) under severe acuity coupling.
+\end{enumerate}
+
+\subsection{E2: Real Cross-Hospital Transfer and Simulation Validity}
+Table~\ref{tab:e2_transfer} and Figure~\ref{fig:e2_sim_real} compare synthetic policy perturbations against real cross-site transfers spanning \ipsValN\ paired observations: CinC 2019 bidirectional hospital-system transfer (12 pairs), CinC 2012 leave-one-ICU-type-out (24 pairs), and eICU-CRD Demo transfer from \ipsEicuSrcH\ high-monitoring hospitals (mean obs.\ \ipsEicuSrcObs\%) to \ipsEicuTgtH\ low-monitoring hospitals (\ipsEicuTgtObs\%; 6 pairs).
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{fig3_e2_sim_vs_real.pdf}
+  \caption{\textbf{Simulation validity across real multi-hospital and multi-system transfers (E2).} (a) Empirical policy-matched $\Delta\text{AUROC}$ versus real external transfer $\Delta\text{AUROC}$ across all \ipsValN\ cohort-model-transfer pairs (pooled Spearman $\rho=\ipsValRho$, $p=\ipsValP$). (b) Bidirectional early Sepsis-3 transfer on CinC 2019 (Hospital A [BIDMC] $\to$ Hospital B [Emory]), decomposing total external drop into pure marginal observation-rate mismatch versus residual cross-EHR/case-mix shift.}
+  \label{fig:e2_sim_real}
+\end{figure*}
+
+On \textbf{CinC 2019 BIDMC $\to$ Emory}, models lose $0.100$--$0.184$ AUROC. Thinning BIDMC's own held-out test set solely to match Emory's marginal per-variable rates reproduces \ipsXgbABPmPct\% of XGBoost's real drop ($0.856\to 0.808$ vs.\ $0.740$) and \ipsGrudABPmPct\% of GRU-D's drop ($0.835\to 0.787$ vs.\ $0.735$). CT-Transformer (\ipsTransCNineteenID$\to$\ipsTransCNineteenExt) and DeepJoint (\ipsDjointCNineteenID$\to$\ipsDjointCNineteenExt) collapse hardest on Emory, showing that learning source-hospital next-observation dynamics can overfit EHR-specific ordering protocols. On the reverse direction \textbf{Emory $\to$ BIDMC}, marginal policy-matching explains \ipsGruBAPmPct\% (GRU) and \ipsLstmBAPmPct\% (LSTM) of real external drops, while GRU-D swings from best neural model in A$\to$B to worst in B$\to$A ($0.783\to 0.659$, $\Delta=+0.124$) when moving from sparse to dense ABG/FiO$_2$ charting.
+
+To avoid Simpson's-paradox overclaiming, we report \emph{both} pooled and within-cohort correlations: pooled across all \ipsValN\ pairs, marginal policy-matching correlates strongly with real drops ($\rho=\ipsValRho$, 95\% CI [\ipsValLo, \ipsValHi], $p=\ipsValP$; Kendall's $\tau=\ipsValTau$). Within individual cohorts, however, marginal rate-matching alone yields weak ranking correlation (CinC 2019: $\rho=\ipsValCNineteenRho$, $p=\ipsValCNineteenP$; CinC 2012 LOIO: $\rho=\ipsValLoioRho$, $p=\ipsValLoioP$; eICU Demo: $\rho=\ipsValEicuRho$, $p=\ipsValEicuP$). By contrast, the \textbf{multi-axis composite \texttt{hospital\_archetype}}---which couples thinning with panel loss and lab delays mirroring real BIDMC$\leftrightarrow$Emory swaps---predicts within-cohort model fragility on CinC 2019 at $\rho=\ipsValC19ArchRho$ (95\% CI [\ipsValC19ArchLo, \ipsValC19ArchHi], $p=\ipsValC19ArchP$), with a consistent positive trend on eICU Demo ($\rho=\ipsValEicuArchRho$, $p=\ipsValEicuArchP$, $n=6$).
+
+\subsection{E3: Calibration Collapse and Clinical Harm}
+AUROC masks silent clinical risk (Figure~\ref{fig:e3_cal_dca}). On CinC 2012 (seed-0 diagnostic curves; 3-seed means in Table~\ref{tab:e1_main}), GRU-D appeared relatively robust in AUROC, yet its equal-width ECE tripled ($0.027\to 0.089$; 3-seed mean \ipsGrudEceBase$\to$\ipsGrudEceSev), its logistic calibration slope flattened sharply ($\ipsGrudSlopeBase\to\ipsGrudSlopeSev$), and its calibration-in-the-large swung from \ipsGrudCitlBase\ to \ipsGrudCitlSev, signaling severe systematic miscalibration under sparse monitoring. Consequently, GRU-D's net clinical benefit plunges \emph{below zero} (worse than treating no patients) for decision thresholds $p_t \ge 0.35$. Similarly, LSTM's ECE tripled (\ipsLstmEceBase$\to$\ipsLstmEceSev) and its Net Benefit at $p_t=0.20$ fell 68\% (\ipsLstmNbBase$\to$\ipsLstmNbSev), whereas XGBoost retained moderate calibration ($0.023\to 0.032$, slope $0.98\to 0.88$) and DeepJoint preserved ECE ($0.025\to 0.029$) under within-policy thinning. Selective-prediction AURC rose monotonically across severities (GRU-D: $0.032\to 0.051$), confirming that confidence-based abstention alone degrades under shifted observation density.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{fig4_e3_calibration_dca.pdf}
+  \caption{\textbf{Silent calibration and clinical decision-utility collapse under shift (E3, CinC 2012, GRU-D).} (a) 15-bin reliability diagrams showing severe over-prediction bias under sparse monitoring. (b) Decision Curve Analysis: under the severe rural archetype, net clinical benefit crosses below zero (net harm relative to Treat-None) for $p_t \ge 0.35$. (c) Selective-prediction risk-coverage curves.}
+  \label{fig:e3_cal_dca}
+\end{figure*}
+
+\subsection{E4: Mitigations Succeed Under Thinning but Diverge Across Real EHRs}
+Table~\ref{tab:e4_mitigation} and Figure~\ref{fig:e4_mit} reveal a clear divergence between \emph{simulated thinning} and \emph{external hospital transfer}. On CinC 2012's severe rural archetype, \textbf{RMA wins across every single architecture (5/5)}, reducing AUROC drops by \ipsTransRmaDropPct\% on CT-Transformer ($+0.077\to+0.036$, only $-0.003$ ID cost), \ipsGruRmaDropPct\% on GRU ($+0.077\to+0.047$), and \ipsDjointRmaDropPct\% on DeepJoint ($+0.058\to+0.036$), while actually raising GRU-D's baseline ($0.855\to 0.859$) and shifted AUROC ($0.801\to 0.814$). Policy-invariant GRL delivers smaller synthetic gains for GRU, CT-Transformer, and DeepJoint.
+
+On real \textbf{CinC 2019 BIDMC $\to$ Emory} transfer, however, RMA does \emph{not} close structural cross-EHR gaps (helping CT-Transformer slightly, $0.662\to 0.667$, while hurting DeepJoint, $0.659\to 0.620$, and GRU-D, $0.735\to 0.724$). Instead, \textbf{ObsDrop} yields the cleanest real external transfer gains on XGBoost (\ipsXgbExtStd$\to$\ipsXgbExtObsDrop) and GRU (\ipsGruExtStd$\to$\ipsGruExtObsDrop), while destabilizing DeepJoint ($0.659\to 0.598$) because masking inputs conflicts with its next-observation auxiliary loss.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{fig5_e4_mitigations.pdf}
+  \caption{\textbf{Mitigation benchmark across synthetic and external shifts (E4).} (a) CinC 2012 severe rural archetype AUROC: RMA consistently achieves the top recovery across all five architectures. (b) External Emory evaluation after BIDMC training: ObsDrop improves XGBoost and GRU, whereas RMA fails to resolve structural protocol swaps.}
+  \label{fig:e4_mit}
+\end{figure*}
+
+\subsection{E5: The Inter-Observation Gap ($\Delta t$) Overfitting Trap}
+Figure~\ref{fig:e5_abl} isolates Pike's~\citep{pike2026trajectories} nested layers across XGBoost, GRU, and CT-Transformer. Across \emph{all three families}, adding explicit R3 / $\Delta t$ features inflates internal validation while degrading real external transfer:
+\begin{itemize}
+  \item \textbf{XGBoost (CinC 2019 A$\to$B):} Adding R3 counts/deltas to R1+R2 raises BIDMC AUROC from $0.842\to 0.856$ ($+0.014$) yet \emph{reduces} Emory AUROC from $0.749\to 0.740$ ($-0.009$), widening the gap from $+0.093$ to $+0.116$. On CinC 2012, R1+R2 beats R1+R2+R3 on both baseline ($0.878$ vs.\ $0.876$) and rural shift ($0.839$ vs.\ $0.832$).
+  \item \textbf{GRU (CinC 2019 A$\to$B):} Adding $\log(1+\Delta t)$ on top of \texttt{values+masks} yields $+0.000$ internal BIDMC gain ($0.843\to 0.843$) yet collapses Emory AUROC by $-0.032$ (\ipsEfiveGruMasksExt$\to$\ipsEfiveGruFullExt).
+  \item \textbf{CT-Transformer (CinC 2019 A$\to$B):} Adding $\log(1+\Delta t)$ raises BIDMC slightly ($0.841\to 0.846$) yet drops Emory by $-0.025$ (\ipsEfiveTransMasksExt$\to$\ipsEfiveTransFullExt), and drops CinC 2012 rural shift by $-0.024$ ($0.800\to 0.776$).
+\end{itemize}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{fig6_e5_ablation.pdf}
+  \caption{\textbf{Nested R1/R2/R3 feature-layer ablation (E5).} Removing explicit timing/$\Delta t$ channels (XGBoost R1+R2; GRU/CT-Trans.\ Val+M) consistently outperforms full R1--R3 inputs under both (a) CinC 2012 rural-archetype shift and (b) BIDMC-to-Emory evaluation.}
+  \label{fig:e5_abl}
+\end{figure*}
+
+\section{Discussion and Deployment Guidelines}
+\label{sec:discussion}
+
+Our empirical findings yield four practical recommendations for clinical ML teams and hospital procurement committees:
+\begin{enumerate}
+  \item \textbf{Drop $\Delta t$ channels unless target-site policy stability is verified.} Across tabular, recurrent, and attention models, explicit inter-observation gap features act as low-benefit source-EHR shortcuts that severely hurt external transfer. Keep trajectory summaries (R1+R2) or binary masks paired with ObsDrop/RMA rather than raw $\Delta t$.
+  \item \textbf{Audit calibration and net benefit, not AUROC alone.} A model showing modest AUROC loss (e.g., GRU-D) can silently triple its ECE and cross into negative clinical net benefit at routine triage thresholds ($p_t \ge 0.35$). Hospital go-live gates should require local recalibration and DCA verification on target monitoring rates.
+  \item \textbf{Stress-test with multi-axis archetypes, not only uniform thinning.} Marginal thinning estimates the \emph{magnitude} of cross-regime loss, but multi-axis composite shifts (panel removal plus turnaround delay) better predict \emph{which} architectures fail across distinct EHRs ($\rho=\ipsValC19ArchRho$ vs.\ $\ipsValCNineteenRho$).
+  \item \textbf{Do not rely on RMA to fix protocol swaps.} RMA excels against resource-limited thinning (up to \ipsTransRmaDropPct\% drop reduction), yet cannot anticipate bidirectional panel substitutions (e.g., BIDMC's BaseExcess/HCO$_3$ vs.\ Emory's EtCO$_2$/Glucose).
+\end{enumerate}
+
+\paragraph{Limitations.}
+For open, credential-free reproducibility, our primary multi-hospital evaluation uses CinC 2012, CinC 2019, and the multi-hospital eICU demo cohort (\ipsEicuN\ stays, \ipsEicuHosp\ hospitals; only \ipsEicuHospGeTwenty\ hospitals have $n \ge 20$), rather than full credentialed MIMIC-IV ($\sim 70$k stays) or full eICU-CRD ($\sim 200$k stays); the MIMIC-IV Demo v2.2 compatibility check confirms turnkey extensibility once users obtain PhysioNet CITI access. Because CinC 2019 public records exclude admission clock times, nocturnal shifts default to stay-relative modulo-24 hours there (whereas the eICU demo uses real \texttt{unitadmittime24}). Retrospective observation timestamps capture documentation time rather than bedside physiology time, so prospective shadow deployment remains indispensable. Finally, we evaluate compact 64-unit neural architectures and histogram GBDTs with 2--3 seeds for compute fairness; larger clinical foundation models can register directly into our benchmark harness.
+
+\section{Conclusion}
+\label{sec:conclusion}
+We presented \textsc{ICUPolicyShift}, an open-access intervention-based benchmark auditing observation-policy shift across \ipsTotalStays\ real ICU stays spanning mortality and early Sepsis-3 prediction. By separating pure measurement-policy changes from patient case-mix shifts, verifying simulation fidelity honestly both across and within cohorts, quantifying silent calibration and DCA collapse, and isolating the $\Delta t$ overfitting trap across three model families, our benchmark equips researchers and health systems with rigorous pre-deployment stress tests for heterogeneous ICUs.
+
+\section*{Declarations}
+\noindent\textbf{Author Contributions.} Sohan Reddy Mandala: conceptualization, methodology, software, experiments, statistical analysis, and writing of the manuscript.
+
+\noindent\textbf{Funding.} This research received no specific grant from any funding agency in the public, commercial, or not-for-profit sectors.
+
+\noindent\textbf{Competing Interests.} The author declares no competing financial or non-financial interests.
+
+\noindent\textbf{Data and Code Availability.} Code, benchmark scripts, and reproducibility manifests are available at \url{https://github.com/sohanreddy5/ICUPolicyShift}.
+
+\bibliography{references}
+
+\appendix
+\section{Implementation Fixes and Audit Provenance}
+\label{app:fixes}
+While developing the unified benchmark harness, we corrected four subtle bugs common in clinical time-series templates (all covered by unit tests in \texttt{tests/test\_pipeline.py}, 7/7 passing): (1) \emph{DeepJoint target leakage}: computing next-observation time after resetting at the current step leaks $M_{i,t,d}=1$ as target $0$; our vectorized scan strictly computes $\min\{t' > t : M_{i,t',d}=1\} - t$. (2) \emph{CT-Transformer positional encoding}: replacing cumulative mean $\Delta t$ proxies with exact elapsed hours $0,\dots,T-1$. (3) \emph{GRU-D initialization}: initializing $x_{\mathrm{last}}$ to the training-fold empirical mean rather than uncentered zeros. (4) \emph{Fold-scaler leakage}: fitting observed-only mean/std and static imputation strictly inside each training fold, including single-value edge cases.
+
+\section{Dataset Licenses and Reproducibility}
+\label{app:provenance}
+All source data are public, de-identified PhysioNet releases: CinC 2012 (ODC-By 1.0), CinC 2019 (CC BY 4.0; $40{,}336$ PSV files streamed from AWS S3 with zero HTTP errors), the multi-hospital demo archive (ODbL 1.0; $6/6$ core files SHA-256 verified), and MIMIC-IV Demo v2.2 (ODbL 1.0; $7/7$ files SHA-256 verified; $100$ patients, $275$ admissions, $140$ ICU stays, $668{,}862$ chartevents, $107{,}727$ labevents). Exact cohort SHA-256 hashes, hardware details, seeds, and raw JSON outputs are stored in \texttt{results/audit\_provenance.json} inside the reproducibility package.
+
+\end{document}

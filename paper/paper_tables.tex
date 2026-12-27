@@ -1,0 +1,90 @@
+% Auto-generated from verified real-data results -- do not edit manually.
+\begin{table*}[t]
+\centering
+\caption{Dose-response degradation on PhysioNet/CinC Challenge 2012 (in-hospital mortality, $n=2{,}400$ held-out test stays; mean $\pm$ SD across 3 seeds). $\Delta$ columns report AUROC drop (baseline minus shifted).}
+\label{tab:e1_main}
+\small
+\begin{tabular}{lccccccc}
+\toprule
+Model & Baseline AUROC & Thin Labs 4$\times$ $\Delta$ & Delay +8h $\Delta$ & Drop 3 Panels $\Delta$ & Inv. Acuity $\Delta$ & Rural Arch. $\Delta$ & ECE (Base$\to$Arch) \\
+\midrule
+XGBoost & 0.877$\pm$0.003 & +0.032 & +0.011 & +0.009 & +0.012 & +0.048 & 0.025$\to$0.032 \\
+GRU & 0.861$\pm$0.004 & +0.056 & +0.008 & +0.015 & +0.019 & +0.085 & 0.021$\to$0.066 \\
+LSTM & 0.858$\pm$0.002 & +0.072 & +0.009 & +0.020 & +0.022 & +0.085 & 0.036$\to$0.084 \\
+GRU-D & 0.857$\pm$0.004 & +0.038 & +0.009 & +0.013 & +0.015 & +0.064 & 0.028$\to$0.100 \\
+CT-Trans. & 0.851$\pm$0.006 & +0.048 & +0.008 & +0.007 & +0.017 & +0.073 & 0.023$\to$0.028 \\
+DeepJoint & 0.854$\pm$0.002 & +0.048 & +0.010 & +0.013 & +0.017 & +0.068 & 0.021$\to$0.040 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\caption{Real cross-hospital transfer versus empirical marginal policy-matching. Top: CinC 2019 early Sepsis-3 (Hospital A [BIDMC] $\to$ B [Emory] and B $\to$ A). Bottom: eICU-CRD Demo high-monitoring $\to$ low-monitoring US hospitals.}
+\label{tab:e2_transfer}
+\small
+\begin{tabular}{lccccccc}
+\toprule
+Transfer / Model & ID AUROC & PM AUROC & Ext. AUROC & $\Delta_{\mathrm{PM}}$ & $\Delta_{\mathrm{nat}}$ & ID ECE & Ext. ECE \\
+\midrule
+\multicolumn{8}{l}{\textit{CinC 2019: BIDMC $\to$ Emory}} \\
+\quad XGBoost & 0.856 & 0.808 & 0.740 & +0.048 & +0.116 & 0.012 & 0.015 \\
+\quad GRU & 0.843 & 0.792 & 0.702 & +0.051 & +0.140 & 0.019 & 0.018 \\
+\quad LSTM & 0.836 & 0.783 & 0.674 & +0.053 & +0.162 & 0.011 & 0.015 \\
+\quad GRU-D & 0.835 & 0.787 & 0.735 & +0.048 & +0.100 & 0.020 & 0.022 \\
+\quad CT-Trans. & 0.846 & 0.803 & 0.662 & +0.043 & +0.184 & 0.018 & 0.023 \\
+\quad DeepJoint & 0.842 & 0.786 & 0.659 & +0.056 & +0.183 & 0.011 & 0.018 \\
+\multicolumn{8}{l}{\textit{CinC 2019: Emory $\to$ BIDMC}} \\
+\quad XGBoost & 0.820 & 0.787 & 0.731 & +0.033 & +0.089 & 0.012 & 0.020 \\
+\quad GRU & 0.763 & 0.713 & 0.706 & +0.050 & +0.057 & 0.017 & 0.043 \\
+\quad LSTM & 0.759 & 0.701 & 0.690 & +0.059 & +0.069 & 0.011 & 0.035 \\
+\quad GRU-D & 0.783 & 0.758 & 0.659 & +0.025 & +0.124 & 0.015 & 0.038 \\
+\quad CT-Trans. & 0.759 & 0.718 & 0.704 & +0.041 & +0.054 & 0.013 & 0.034 \\
+\quad DeepJoint & 0.767 & 0.716 & 0.688 & +0.051 & +0.078 & 0.014 & 0.031 \\
+\midrule
+\multicolumn{8}{l}{\textit{eICU-CRD Demo: High-Monitoring $\to$ Low-Monitoring Hospitals}} \\
+\quad XGBoost & 0.851 & 0.839 & 0.779 & +0.012 & +0.071 & 0.046 & 0.022 \\
+\quad GRU & 0.753 & 0.728 & 0.720 & +0.025 & +0.033 & 0.051 & 0.035 \\
+\quad LSTM & 0.753 & 0.724 & 0.694 & +0.029 & +0.059 & 0.031 & 0.032 \\
+\quad GRU-D & 0.779 & 0.782 & 0.698 & -0.003 & +0.081 & 0.040 & 0.042 \\
+\quad CT-Trans. & 0.804 & 0.780 & 0.788 & +0.023 & +0.015 & 0.038 & 0.019 \\
+\quad DeepJoint & 0.687 & 0.673 & 0.720 & +0.014 & -0.033 & 0.026 & 0.030 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\caption{Mitigation benchmark comparing Standard training, Random Mask Augmentation (RMA), Observation-Channel Dropout (ObsDrop), and Gradient-Reversal Policy-Invariant training (GRL; neural models only).}
+\label{tab:e4_mitigation}
+\small
+\begin{tabular}{llcccc}
+\toprule
+Model & Strategy & CinC12 Base & CinC12 Rural Arch. & CinC12 $\Delta$ & CinC19 Ext. (A$\to$B) \\
+\midrule
+XGBoost & Standard & 0.876 & 0.832 & +0.044 & 0.740 \\
+XGBoost & RMA & 0.878 & 0.841 & +0.036 & 0.736 \\
+XGBoost & ObsDrop & 0.878 & 0.839 & +0.039 & 0.749 \\
+\midrule
+GRU & Standard & 0.859 & 0.782 & +0.077 & 0.702 \\
+GRU & RMA & 0.857 & 0.810 & +0.047 & 0.701 \\
+GRU & ObsDrop & 0.855 & 0.787 & +0.068 & 0.711 \\
+GRU & GRL (Inv.) & 0.854 & 0.789 & +0.065 & 0.697 \\
+\midrule
+GRU-D & Standard & 0.855 & 0.801 & +0.054 & 0.735 \\
+GRU-D & RMA & 0.859 & 0.814 & +0.045 & 0.724 \\
+GRU-D & ObsDrop & 0.862 & 0.804 & +0.058 & 0.726 \\
+GRU-D & GRL (Inv.) & 0.859 & 0.797 & +0.062 & 0.734 \\
+\midrule
+CT-Trans. & Standard & 0.853 & 0.776 & +0.077 & 0.662 \\
+CT-Trans. & RMA & 0.850 & 0.814 & +0.036 & 0.667 \\
+CT-Trans. & ObsDrop & 0.852 & 0.801 & +0.051 & 0.659 \\
+CT-Trans. & GRL (Inv.) & 0.851 & 0.788 & +0.063 & 0.657 \\
+\midrule
+DeepJoint & Standard & 0.854 & 0.796 & +0.058 & 0.659 \\
+DeepJoint & RMA & 0.846 & 0.810 & +0.036 & 0.620 \\
+DeepJoint & ObsDrop & 0.827 & 0.763 & +0.064 & 0.598 \\
+DeepJoint & GRL (Inv.) & 0.852 & 0.800 & +0.051 & 0.634 \\
+\bottomrule
+\end{tabular}
+\end{table*}
